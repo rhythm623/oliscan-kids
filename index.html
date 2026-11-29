@@ -164,4 +164,78 @@ lookupFood = async function () {
 
 document.querySelector('footer').textContent =
   'Made especially for Olivia 💚 · Version 1.6.0';
+// OliScan Kids v1.7.0 — Scan My Ingredients
+(() => {
+  const panel = document.createElement('section');
+  panel.id = 'ingredientScanner'; panel.hidden = true;
+  panel.innerHTML = `<h2>📸 Scan My Ingredients</h2><p>Take a clear photo of the entire ingredient list and allergen warnings. Include every line.</p><label for="oliPhoto">Ingredient label photo</label><input id="oliPhoto" type="file" accept="image/*" capture="environment"><p id="oliOCRStatus" role="status"></p><button id="oliReadPhoto">Read my photo</button><label for="oliIngredientText">Check or type the complete label below</label><textarea id="oliIngredientText" rows="7" style="width:100%;box-sizing:border-box;font:inherit" placeholder="Ingredients and allergen warnings"></textarea><p>Photo reading can miss words. Compare every line with the package.</p><button id="oliCheckIngredients">Investigate ingredients</button><div id="oliIngredientResult" aria-live="polite"></div><button class="alt" id="oliIngredientHome">Home</button>`;
+  document.querySelector('main').insertBefore(panel, document.querySelector('footer'));
+  let epoch = 0, worker = null, loading = null;
+  const originalShow = show;
+  show = function(id) {
+    epoch++; panel.hidden = true;
+    originalShow(id);
+  };
+  function openIngredients() {
+    show('home'); $('home').hidden = true; panel.hidden = false;
+    $('oliPhoto').value = ''; $('oliIngredientText').value = '';
+    $('oliOCRStatus').textContent = ''; $('oliIngredientResult').replaceChildren();
+    $('oliReadPhoto').disabled = false;
+    panel.scrollIntoView({block:'start'});
+  }
+  const homeButton = document.createElement('button');
+  homeButton.textContent = '📸 Scan My Ingredients'; homeButton.onclick = openIngredients;
+  $('home').insertBefore(homeButton, $('home').children[2]);
+  const originalCard = foodCard;
+  foodCard = function(title, msg, color, product) {
+    const card = originalCard(title, msg, color, product);
+    if (/MAYBE|Wait/i.test(title)) button('📸 Scan My Ingredients', openIngredients, card);
+    return card;
+  };
+  $('oliIngredientHome').onclick = () => show('home');
+  function loadOCR() {
+    if (window.Tesseract) return Promise.resolve();
+    if (!loading) loading = new Promise((resolve,reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+      script.onload = resolve; script.onerror = () => {script.remove(); reject(Error('OCR unavailable'));};
+      document.head.append(script);
+    }).catch(e => {loading = null; throw e;});
+    return loading;
+  }
+  $('oliPhoto').onchange = () => {epoch++; $('oliIngredientText').value=''; $('oliIngredientResult').replaceChildren(); $('oliOCRStatus').textContent=''; $('oliReadPhoto').disabled=false;};
+  $('oliReadPhoto').onclick = async () => {
+    const file = $('oliPhoto').files[0];
+    if (!file) { $('oliOCRStatus').textContent = 'Choose a photo first.'; return; }
+    if (file.size > 15000000) { $('oliOCRStatus').textContent = 'Photo too large. Try a smaller photo or type the label.'; return; }
+    const token = ++epoch; let localWorker;
+    $('oliReadPhoto').disabled = true; $('oliIngredientResult').replaceChildren(); $('oliIngredientText').value='';
+    $('oliOCRStatus').textContent = 'Reading photo… First use may take a minute.';
+    try {
+      await loadOCR(); if(token !== epoch) return;
+      localWorker = await Tesseract.createWorker('eng', 1, {logger:m=>{if(token===epoch && m.status==='recognizing text') $('oliOCRStatus').textContent='Reading photo… '+Math.round(m.progress*100)+'%';}});
+      if(token !== epoch) return;
+      const result = await localWorker.recognize(file);
+      if(token !== epoch) return;
+      $('oliIngredientText').value = result.data.text || '';
+      $('oliOCRStatus').textContent = 'Compare the recognized text with the entire package. Correct missing or wrong words before checking.';
+    } catch(e) {if(token===epoch) $('oliOCRStatus').textContent='Photo reading failed. Try again or type the complete label.';}
+    finally {if(localWorker) await localWorker.terminate().catch(()=>{}); if(token===epoch) $('oliReadPhoto').disabled=false;}
+  };
+  $('oliIngredientText').addEventListener('input',()=> $('oliIngredientResult').replaceChildren());
+  $('oliCheckIngredients').onclick = () => {
+    const raw = $('oliIngredientText').value.trim();
+    const text = raw.toLowerCase().replace(/gluten\s*[-–—]?\s*free/g,' ');
+    const clue = text.match(/\b(wheat|barley|rye|triticale|spelt|farro|durum|semolina|einkorn|emmer|malt|gluten|bulgur|couscous|seitan|kamut)\b/i);
+    let title='🟡 MAYBE - More checking needed', msg='No obvious gluten clue was found in the entered text. This does not prove the food is gluten-free. Check the complete package and ask a trusted adult.', color='#fff0c8';
+    if (!raw) msg='No ingredient text was entered. Do not eat until the food is verified.';
+    else if(clue) {title='🔴 STOP - Gluten-related clue'; msg='Oli spotted: '+clue[0]+'. Do not eat until a trusted adult checks whether this is an ingredient, warning or conflicting label.'; color='#fde3e3';}
+    else if(/\boats?\b|shared equipment|shared facility|may contain|processed in|manufactured in/i.test(text)) msg='Oli found oats or a possible cross-contact warning. Wait and ask a trusted adult.';
+    else if(/gluten\s*[-–—]?\s*free/i.test(raw)) msg='The entered text includes a gluten-free statement. Verify it on the actual package with a trusted adult. Photo reading is not proof of safety.';
+    const result=$('oliIngredientResult'); result.replaceChildren(); const card=document.createElement('div'); card.className='note'; card.style.background=color;
+    const h=document.createElement('h2'); h.textContent=title; const p=document.createElement('p'); p.textContent=msg; card.append(h,p); button('🔊 Hear Oli',()=>say(title+'. '+msg),card).className='alt'; result.append(card);
+  };
+  document.querySelector('footer').textContent='Made especially for Olivia 💚 · Version 1.7.0';
+})();
+
 </script></html>
