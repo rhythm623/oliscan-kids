@@ -15,4 +15,153 @@ function isPlainWaterCandidate(p,ing){let name=(p.product_name||'').toLowerCase(
 async function lookupFood(){let seq=++lookupSeq;stopCamera();$('scanHint').hidden=true;$('retryCamera').hidden=true;$('scanAgain').hidden=false;$('cameraStatus').textContent='';let c=$('foodCode').value.trim();if(!validCode(c)){foodCard('🟡 Check the barcode','Type all the barcode numbers from the package. If the code is short or unclear, wait and get help.','#fff0c8');return}foodCard('Looking for your food…','Barcode received! Finding product information.','#fff0c8');try{let res=await fetch('https://world.openfoodfacts.org/api/v2/product/'+c+'.json?fields=code,product_name,brands,image_front_small_url,ingredients_text,ingredients_text_en,allergens_tags,traces_tags,labels_tags,categories_tags',{signal:AbortSignal.timeout?AbortSignal.timeout(12000):undefined});if(!res.ok)throw Error('lookup');let data=await res.json();if(seq!==lookupSeq)return;let p=data.product;if(data.status!==1||!p||String(p.code||'').replace(/^0+/,'')!==c.replace(/^0+/, '')||!p.product_name){foodCard('🟡 Wait! Food not found','Do not eat it yet. Check the package or get help.','#fff0c8');return}let ing=p.ingredients_text_en||p.ingredients_text||'', tags=(p.allergens_tags||[]).join(' '), traces=(p.traces_tags||[]).join(' '), label=(p.labels_tags||[]).includes('en:gluten-free');let clue=/\b(wheat|barley|rye|triticale|spelt|farro|durum|semolina|einkorn|emmer|malt|gluten)\b/i;let found=(ing.replace(/\bgluten[- ]free\b/gi,'')+' '+tags).match(clue);let d;let water=isPlainWaterCandidate(p,ing);if(found){d=foodCard('🔴 Choose another food','Oli found a gluten-related clue: '+found[0]+'. Choose another food for now.','#fde3e3',p)}else{d=foodCard('🟡 Wait! Check your food',label?'Oli found a gluten-free label in the database. Can you find it on your own package?':water?'Plain water is naturally gluten-free. Check that your bottle contains only plain water.':'Oli needs more clues. Look for a gluten-free label on your package.','#fff0c8',p);let warning=clue.test(traces)||/\b(oats?)\b/i.test(ing);if(warning){let n=document.createElement('p');n.textContent='Extra checking needed: possible gluten cross-contact or oats. Follow your family’s food safety plan and get help.';d.append(n)}else{let verify=document.createElement('div');d.append(verify);let active=()=>seq===lookupSeq&&d.isConnected&&$('foodResult').contains(d)&&!$('food').hidden;function question(step){if(!active())return;verify.replaceChildren();let q=document.createElement('p');q.textContent=step===1?'Clue 1 of 2: Does your actual package match the food Oli found? Check the name and picture if available.':water?'Clue 2 of 2: Is it sealed plain water with no added ingredients (check the ingredient list if present)?':'Clue 2 of 2: Does your actual package clearly say gluten-free?';verify.append(q);button('🔊 Hear this question',()=>say(q.textContent),verify).className='alt';button(step===1?'Yes, my package matches':water?'Yes, it is plain water':'Yes, I see gluten-free on my package',()=>{if(!active()||!q.isConnected)return;if(step===1){question(2);return}let g=foodCard(water?'🟢 Plain water clue confirmed':'🟢 Gluten-free label found!', 'Great detective work! You checked your package. Follow your family’s food safety plan. If anything is different or uncertain, wait and get help.','#def5e5',p);let n=document.createElement('small');n.textContent='Package clues confirmed by you, not independently verified by Oli. A scan cannot guarantee safety.';g.append(n)},verify);button('No / Not sure',()=>{if(!active()||!q.isConnected)return;verify.replaceChildren();let n=document.createElement('p');n.textContent='Good detective decision! Do not eat it yet. Ask a grown-up for help or scan another food.';verify.append(n);button('🔊 Hear this advice',()=>say(n.textContent),verify).className='alt'},verify).className='alt'}question(1)}}let details=document.createElement('details');let summary=document.createElement('summary');summary.textContent='Ingredient information for grown-ups';details.append(summary);let text=document.createElement('p');text.textContent=ing||'No ingredients available.';details.append(text);d.append(details);let source=document.createElement('small');source.textContent='Source: Open Food Facts. Database information may be wrong. Never use this result alone to decide a food is safe.';d.append(source)}catch(e){if(seq===lookupSeq)foodCard('🟡 Wait! Could not check','Check your internet connection or ask for help. Do not eat an unverified food.','#fff0c8')}}
 document.addEventListener('visibilitychange',()=>{if(document.hidden){stopCamera();if(!$('food').hidden){$('retryCamera').hidden=false;$('cameraStatus').textContent='Camera paused. Tap Try camera again to resume.'}}});
 window.addEventListener('pagehide',()=>{leaveFood()});
+// OliScan Kids v1.6.0 Smart Food Detective
+lookupFood = async function () {
+  const seq = ++lookupSeq;
+  stopCamera();
+  $('scanHint').hidden = true;
+  $('retryCamera').hidden = true;
+  $('scanAgain').hidden = false;
+  $('cameraStatus').textContent = '';
+
+  const c = $('foodCode').value.trim();
+
+  if (!validCode(c)) {
+    foodCard('🟡 MAYBE - Invalid barcode',
+      'Check the barcode numbers and try again.',
+      '#fff0c8');
+    return;
+  }
+
+  foodCard('🔎 Investigating...',
+    'Oli is searching the online food database.',
+    '#fff0c8');
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+
+  try {
+    const fields = 'code,product_name,brands,image_front_small_url,ingredients_text,ingredients_text_en,allergens_tags,traces_tags,labels_tags,categories_tags';
+
+    const response = await fetch(
+      'https://world.openfoodfacts.org/api/v2/product/' +
+      c + '.json?fields=' + fields,
+      {signal: controller.signal}
+    );
+
+    if (!response.ok) throw Error('Lookup failed');
+
+    const data = await response.json();
+    if (seq !== lookupSeq) return;
+
+    const p = data.product;
+
+    if (data.status !== 1 || !p || !p.product_name ||
+        String(p.code || '').replace(/^0+/, '') !==
+        c.replace(/^0+/, '')) {
+      foodCard('🟡 MAYBE - Product not found',
+        'Do not eat it yet. Check with a trusted adult.',
+        '#fff0c8');
+      return;
+    }
+
+    const ing = p.ingredients_text_en ||
+      p.ingredients_text || '';
+
+    const allergens = (p.allergens_tags || []).join(' ');
+    const traces = (p.traces_tags || []).join(' ');
+    const labels = p.labels_tags || [];
+
+    const gf = labels.includes('en:gluten-free');
+
+    const gluten = /\b(wheat|barley|rye|triticale|spelt|farro|durum|semolina|einkorn|emmer|malt|gluten)\b/i;
+
+    const ingredientClue = ing.replace(
+      /\bgluten[- ]free\b/gi, ''
+    );
+
+    const found = (ingredientClue + ' ' + allergens)
+      .match(gluten);
+
+    const risk = gluten.test(traces);
+    const oats = /\boats?\b/i.test(ing);
+    const water = isPlainWaterCandidate(p, ing);
+
+    let d;
+
+    if (found && gf) {
+      d = foodCard(
+        '🟡 MAYBE - Conflicting information',
+        'The database lists gluten-free but also contains a gluten-related clue. Wait and ask a trusted adult.',
+        '#fff0c8', p);
+    } else if (found) {
+      d = foodCard(
+        '🔴 NO - Gluten clue detected',
+        'Oli found ' + found[0] +
+        ' in the online information. Choose another food.',
+        '#fde3e3', p);
+    } else if (risk || oats) {
+      d = foodCard(
+        '🟡 MAYBE - Extra checking needed',
+        'Possible cross-contact or oats. Follow your family food safety plan and ask a trusted adult.',
+        '#fff0c8', p);
+    } else if (gf && ing.trim()) {
+      d = foodCard(
+        '🟢 YES - Gluten-free evidence found',
+        'The online database lists this product as gluten-free. Check that your package matches and still says gluten-free. This is not a safety guarantee.',
+        '#def5e5', p);
+    } else if (water) {
+      d = foodCard(
+        '🟡 MAYBE - Plain water candidate',
+        'Plain water is naturally gluten-free. Check that this is sealed plain water with no added ingredients.',
+        '#fff0c8', p);
+    } else {
+      d = foodCard(
+        '🟡 MAYBE - Not enough evidence',
+        'Oli could not confirm gluten-free status online. Wait before eating and ask a trusted adult.',
+        '#fff0c8', p);
+    }
+
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = 'See online food evidence';
+    details.append(summary);
+
+    const evidence = document.createElement('p');
+    evidence.textContent =
+      'Gluten-free label in database: ' +
+      (gf ? 'Yes' : 'Not found') +
+      '. Ingredients: ' + (ing || 'Unavailable') +
+      '. Allergens: ' + (allergens || 'Not reported') +
+      '. Traces: ' + (traces || 'Not reported');
+
+    details.append(evidence);
+    d.append(details);
+
+    const source = document.createElement('small');
+    source.textContent =
+      'Source: Open Food Facts. Records may be incomplete or outdated. Missing allergen information does not prove safety.';
+    d.append(source);
+
+    const link = document.createElement('a');
+    link.href = 'https://world.openfoodfacts.org/product/' + c;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = 'View online product record';
+    d.append(link);
+
+  } catch (e) {
+    if (seq === lookupSeq) {
+      foodCard(
+        '🟡 MAYBE - Online search unavailable',
+        'Oli could not check this food. Wait before eating and ask a trusted adult.',
+        '#fff0c8');
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+document.querySelector('footer').textContent =
+  'Made especially for Olivia 💚 · Version 1.6.0';
 </script></html>
